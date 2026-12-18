@@ -1,0 +1,261 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{margin=0.9in}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+
+\definecolor{MeridianNavy}{HTML}{0F2942}
+\definecolor{MeridianSlate}{HTML}{475569}
+\definecolor{MeridianBg}{HTML}{F8F9FB}
+
+\DeclareUnicodeCharacter{20B9}{INR~}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=MeridianNavy,
+  urlcolor=blue,
+  pdftitle={Meridian Banking Money Transfer System - Technical Documentation},
+  pdfauthor={Vishal Manole}
+}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{MeridianBg},
+  frame=single,
+  rulecolor=\color{gray!30},
+  breaklines=true,
+  columns=fullflexible
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\textcolor{MeridianSlate}{\small Meridian — Banking Money Transfer System}}
+\rhead{\textcolor{MeridianSlate}{\small Technical Architecture \& Implementation}}
+\cfoot{\thepage}
+
+\title{
+  \vspace{-1cm}
+  \textcolor{MeridianNavy}{\textbf{Meridian — Banking Money Transfer System}} \\
+  \large Complete Technical Architecture, Implementation, Security, and Deployment Documentation
+}
+\author{Assignment A Deliverable}
+\date{December 18, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\textbf{Meridian} is a production-grade, full-stack Banking Money Transfer System engineered with React, TypeScript, Express, and PostgreSQL. The application enables customers to open bank accounts with starting balances, inspect account balances and chronological statements, execute atomic account-to-account transfers protected against overdrafts and race conditions, and view live ledger updates immediately without page reloads. In addition to core assignment requirements, Meridian implements strict per-account customer session isolation, idempotent transfer retries, exact \texttt{BigInt} minor-unit monetary arithmetic, and a separate authenticated Treasury Admin Portal for bank-wide reserve oversight, treasury deposits, and account custody controls.
+\end{abstract}
+
+\section*{Live Deployment & Repository Links}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Live Web Application (Vercel):} \url{https://meridian-banking-transfer.vercel.app}
+  \item \textbf{Live API Health Endpoint (Render):} \url{https://meridian-banking-api.onrender.com/api/health}
+  \item \textbf{GitHub Repository:} \url{https://github.com/VishalManole7/meridian-banking-transfer}
+  \item \textbf{Admin Portal Route:} \texttt{/admin} (\texttt{admin@meridianbank.com} / \texttt{Meridian@2026})
+\end{itemize}
+
+\tableofcontents
+\newpage
+
+\section{Assignment Scope \& Feature Mapping}
+
+\begin{table}[h!]
+\centering
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{@{}p{4.4cm}X@{}}
+\toprule
+\textbf{Requirement} & \textbf{How Meridian Solves It} \\
+\midrule
+Create user bank accounts with balance & \texttt{POST /api/accounts} validates holder name, account type (\texttt{SAVINGS} or \texttt{CURRENT}), optional email, and non-negative initial balance ($\le 2$ decimals). Auto-generates unique \texttt{ACC-XXXXXX} via PostgreSQL sequence \texttt{account\_number\_seq}. \\
+View account balance \& transaction history & Customer-scoped \textbf{Overview} (\texttt{/}), \textbf{Accounts} (\texttt{/accounts}), \textbf{Account Detail} (\texttt{/accounts/:id}), and \textbf{Statement} (\texttt{/transactions}) display live balances and newest-first transactions with \texttt{All} / \texttt{Sent} / \texttt{Received} filters and CSV export. \\
+Transfer money between accounts & \texttt{POST /api/transfers} executes source debit, destination credit, and ledger insertion inside a single atomic PostgreSQL transaction with UUID \texttt{reference\_id} and \texttt{Idempotency-Key} replay protection. \\
+Prevent transfers exceeding balance & Dual-layer guard: frontend validates with exact \texttt{BigInt} math and disables submission; backend enforces \texttt{fromBalanceMinor >= amountMinor} inside a row-locked transaction (\texttt{HTTP 422 Insufficient balance}) and rolls back untouched. \\
+Show updated transaction list after every transfer & Successful transfers immediately trigger workspace state refresh in \texttt{App.tsx}, rendering confirmation toast, updated balances, and highlighting the newest \texttt{NEW} entry at the top of the ledger. \\
+\bottomrule
+\end{tabularx}
+\caption{Mapping between Assignment A functional requirements and implemented features.}
+\end{table}
+
+\section{Complete Technology Stack}
+
+\subsection{Frontend Stack}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{React 19 \& TypeScript 5.7:} Component-driven UI compiled with strict TypeScript checks (\texttt{strict: true}, \texttt{noUnusedLocals: true}).
+  \item \textbf{Vite 6:} Fast development server with \texttt{/api} proxy and optimized production static bundler (\texttt{vite build}).
+  \item \textbf{Tailwind CSS 3.4 \& PostCSS:} Utility-first styling implementing a clean Navy (\texttt{\#0F2942}), Ivory (\texttt{\#F8F9FB}), and Teal (\texttt{\#0F766E}) palette with \texttt{Inter} and \texttt{JetBrains Mono} (\texttt{tabular-nums}) typography.
+  \item \textbf{Lucide React:} Crisp vector iconography across navigation, cards, and status indicators.
+  \item \textbf{History API Client Routing:} Custom lightweight \texttt{useRouter} hook (\texttt{pushState} + \texttt{popstate}) paired with \texttt{frontend/vercel.json} SPA rewrites.
+\end{itemize}
+
+\subsection{Backend Stack}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Node.js 24 \& Express 4:} Modular REST API server with centralized error handling (\texttt{AppError} subclasses mapping to HTTP 400, 401, 403, 404, 409, and 422).
+  \item \textbf{TypeScript 5.7 (ES Modules / \texttt{NodeNext}):} End-to-end type safety across services, DTOs, and database queries.
+  \item \textbf{Zod 3.24:} Strict schema validation for account creation, transfers, customer sign-in, and admin operations.
+  \item \textbf{Helmet 8 \& CORS:} Security headers and origin-restricted Cross-Origin Resource Sharing (\texttt{CORS\_ORIGIN}).
+  \item \textbf{Node \texttt{crypto}:} Timing-safe HMAC-SHA256 Bearer session tokens for \texttt{CUSTOMER} and \texttt{ADMIN} roles plus UUID v4 generation for transaction \texttt{reference\_id}.
+\end{itemize}
+
+\subsection{Database, Testing, and Hosting Stack}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{PostgreSQL (\texttt{pg} Pool):} Primary production relational database on \textbf{Neon} using parameterized SQL queries, \texttt{NUMERIC(15, 2)} columns, \texttt{CHECK} constraints, and \texttt{SELECT ... FOR UPDATE} row-level locking.
+  \item \textbf{Embedded PostgreSQL (\texttt{@electric-sql/pglite}):} Real PostgreSQL compiled to WebAssembly used for zero-configuration local development (\texttt{backend/.pglite/}) and fast isolated integration tests.
+  \item \textbf{Vitest 3 \& Supertest 7:} Automated unit and HTTP integration test suite covering exact money math, balance guards, idempotency, concurrency races, and authorization isolation.
+  \item \textbf{Deployment:} Static frontend hosted on \textbf{Vercel}; Node.js API hosted on \textbf{Render}; managed PostgreSQL hosted on \textbf{Neon}; local container option provided via \texttt{docker-compose.yml}.
+\end{itemize}
+
+\section{System Architecture \& Request Lifecycle}
+
+\begin{lstlisting}[caption={High-level production deployment topology}]
+[Browser User]
+      |
+      | HTTPS (SPA routes / , /accounts , /transfer , /transactions , /admin)
+      v
+[Vercel CDN]  (frontend/dist - React + Vite + Tailwind)
+      |
+      | HTTPS + Authorization: Bearer <token> + Idempotency-Key
+      v
+[Render Web Service]  (backend/dist - Express + Zod + Auth + Services)
+      |
+      | PostgreSQL Wire Protocol (pg Pool, SSL enabled)
+      v
+[Neon Managed PostgreSQL]  (accounts, transactions, account_number_seq)
+\end{lstlisting}
+
+\subsection{Atomic Transfer Execution Sequence}
+When \texttt{POST /api/transfers} is invoked:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Authentication \& Isolation:} \texttt{requireAuth} verifies the HMAC Bearer token. If the caller is a \texttt{CUSTOMER}, the route verifies \texttt{from\_account\_id === req.auth.customer.accountId} (returning \texttt{403 Forbidden} on any mismatch).
+  \item \textbf{Input Validation:} Zod validates positive integer account IDs and \texttt{from\_account\_id !== to\_account\_id}. \texttt{parseMoneyToMinorUnits} converts the amount string into a \texttt{BigInt}, rejecting zero, negative values, or $>2$ decimal places (\texttt{400 Bad Request}).
+  \item \textbf{Idempotency Check:} If an \texttt{Idempotency-Key} header is supplied, \texttt{transferService} checks \texttt{transactions.idempotency\_key}. An identical payload returns the stored result (\texttt{200 OK}, \texttt{idempotent: true}); a conflicting payload returns \texttt{409 Conflict}.
+  \item \textbf{Deadlock-Free Row Locking:} Inside \texttt{BEGIN ... COMMIT}, both accounts are locked in deterministic ascending ID order:
+  \begin{lstlisting}[language=SQL]
+SELECT id, account_number, holder_name, email, account_type,
+       status, balance::text AS balance, created_at
+FROM accounts
+WHERE id IN ($1, $2)
+ORDER BY id ASC
+FOR UPDATE;
+  \end{lstlisting}
+  \item \textbf{Status \& Balance Guards:} Verifies neither account is \texttt{FROZEN} (\texttt{400}) and checks \texttt{fromBalanceMinor >= amountMinor}. Insufficient funds throw \texttt{InsufficientBalanceError} (\texttt{422}), rolling back the transaction with zero balance mutation.
+  \item \textbf{Commit:} Updates both balances using exact formatted strings, inserts the \texttt{COMPLETED} transaction row, commits, and returns \texttt{201 Created}. Concurrent duplicate \texttt{Idempotency-Key} inserts violating SQLSTATE \texttt{23505} roll back and safely replay the committed record.
+\end{enumerate}
+
+\section{PostgreSQL Data Model}
+
+\subsection{\texttt{accounts} Table}
+\begin{itemize}[leftmargin=*]
+  \item \texttt{id}: \texttt{SERIAL PRIMARY KEY}
+  \item \texttt{account\_number}: \texttt{VARCHAR(24) UNIQUE NOT NULL} (populated via \texttt{'ACC-' || nextval('account\_number\_seq')::text} starting at \texttt{100001})
+  \item \texttt{holder\_name}: \texttt{VARCHAR(120) NOT NULL}
+  \item \texttt{email}: \texttt{VARCHAR(160) NULL}
+  \item \texttt{account\_type}: \texttt{VARCHAR(16) NOT NULL CHECK (account\_type IN ('SAVINGS', 'CURRENT'))}
+  \item \texttt{status}: \texttt{VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'FROZEN'))}
+  \item \texttt{balance}: \texttt{NUMERIC(15, 2) NOT NULL CHECK (balance >= 0)}
+  \item \texttt{created\_at}: \texttt{TIMESTAMPTZ NOT NULL DEFAULT NOW()}
+\end{itemize}
+
+\subsection{\texttt{transactions} Table}
+\begin{itemize}[leftmargin=*]
+  \item \texttt{id}: \texttt{SERIAL PRIMARY KEY}
+  \item \texttt{reference\_id}: \texttt{VARCHAR(64) UNIQUE NOT NULL} (UUID v4)
+  \item \texttt{idempotency\_key}: \texttt{VARCHAR(128) UNIQUE NULL}
+  \item \texttt{from\_account\_id}: \texttt{INT REFERENCES accounts(id) NULL} (\texttt{NULL} represents system/treasury deposits)
+  \item \texttt{to\_account\_id}: \texttt{INT NOT NULL REFERENCES accounts(id)}
+  \item \texttt{amount}: \texttt{NUMERIC(15, 2) NOT NULL CHECK (amount > 0)}
+  \item \texttt{status}: \texttt{VARCHAR(16) NOT NULL CHECK (status IN ('COMPLETED', 'FAILED'))}
+  \item \texttt{description}: \texttt{VARCHAR(255) NULL}
+  \item \texttt{created\_at}: \texttt{TIMESTAMPTZ NOT NULL DEFAULT NOW()}
+\end{itemize}
+
+\noindent Indexes are created on \texttt{from\_account\_id}, \texttt{to\_account\_id}, and \texttt{(created\_at DESC, id DESC)} for fast ledger queries. On an empty database, \texttt{seedIfEmpty} inserts 4 starter accounts (\texttt{Aarav Sharma ₹50,000.00}, \texttt{Priya Patel ₹25,000.00}, \texttt{Rohan Verma ₹10,000.00}, \texttt{Ananya Iyer ₹75,000.00}) and 3 initial transactions.
+
+\section{Exact Monetary Arithmetic (No Floating-Point Drift)}
+
+Financial systems must never rely on IEEE-754 floating-point numbers (where \texttt{0.1 + 0.2 !== 0.3}). Both \texttt{backend/src/utils/money.ts} and \texttt{frontend/src/utils/money.ts} enforce strict decimal handling:
+\begin{itemize}[leftmargin=*]
+  \item Monetary strings are validated against \texttt{/\^{}\textbackslash d+(?:\textbackslash.\textbackslash d+)?\$/} and restricted to at most 2 fractional digits and \texttt{NUMERIC(15, 2)} maximum bounds (\texttt{999,999,999,999,999} minor units).
+  \item Inputs are split on \texttt{'.'} and converted directly into JavaScript \texttt{BigInt} integer minor units (e.g., \texttt{"500.75"} $\rightarrow$ \texttt{50075n} paise).
+  \item All balance comparisons, subtractions, additions, and portfolio summations execute strictly on \texttt{BigInt} integers before formatting back into canonical \texttt{"XX.YY"} strings for PostgreSQL and Indian-grouped display (\texttt{₹50,000.00}).
+\end{itemize}
+
+\section{Security, Per-Account Isolation \& Admin Portal}
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Customer Session Isolation:} Signing in (\texttt{POST /api/auth/login}) or opening an account (\texttt{POST /api/accounts}) issues a 24-hour signed \texttt{CUSTOMER} token. Customers can view only their own balance and statements, and \texttt{From Account} is locked to their session both in the UI and on the server.
+  \item \textbf{Privacy-Preserving Payee Directory:} \texttt{GET /api/recipients} returns only recipient identifiers (\texttt{id}, \texttt{account\_number}, \texttt{holder\_name}, \texttt{account\_type}, \texttt{status}) without exposing other customers' balances or emails.
+  \item \textbf{Separate Administrator Console:} \texttt{/admin} enforces separate credentials (\texttt{POST /api/admin/login} $\rightarrow$ 12-hour \texttt{ADMIN} HMAC token verified with \texttt{timingSafeEqual}). Only administrators can access \texttt{GET /api/accounts}, \texttt{GET /api/admin/summary}, \texttt{POST /api/admin/deposits}, and \texttt{PATCH /api/admin/accounts/:id/status} (to freeze or reactivate accounts).
+\end{itemize}
+
+\section{REST API Specification}
+
+\begin{table}[h!]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}p{1.6cm}p{5.2cm}p{2.3cm}X@{}}
+\toprule
+\textbf{Method} & \textbf{Endpoint} & \textbf{Auth} & \textbf{Purpose} \\
+\midrule
+\texttt{GET} & \texttt{/api/health} & Public & Database connectivity check (\texttt{\{"status":"ok"\}}) \\
+\texttt{GET} & \texttt{/api/recipients} & Public & Payee list without balances or emails \\
+\texttt{POST} & \texttt{/api/accounts} & Public & Create account; returns \texttt{\{account, token\}} \\
+\texttt{POST} & \texttt{/api/auth/login} & Public & Customer sign-in by email or \texttt{ACC-} number \\
+\texttt{GET} & \texttt{/api/auth/session} & Customer & Fetch authenticated customer's live account \\
+\texttt{GET} & \texttt{/api/accounts} & Admin & List all accounts with balances \\
+\texttt{GET} & \texttt{/api/accounts/:id} & Owner/Admin & Fetch single account details \\
+\texttt{GET} & \texttt{/api/accounts/:id/transactions} & Owner/Admin & Account ledger (\texttt{?filter=all|sent|received}) \\
+\texttt{GET} & \texttt{/api/transactions} & Auth & Own transactions (Customer) or global ledger (Admin) \\
+\texttt{POST} & \texttt{/api/transfers} & Auth & Atomic transfer with \texttt{Idempotency-Key} support \\
+\texttt{POST} & \texttt{/api/admin/login} & Public & Administrator login returning Bearer token \\
+\texttt{GET} & \texttt{/api/admin/session} & Admin & Validate active administrator session \\
+\texttt{GET} & \texttt{/api/admin/summary} & Admin & Reserve totals, counts, latency, integrity check \\
+\texttt{POST} & \texttt{/api/admin/deposits} & Admin & Issue treasury credit deposit to an account \\
+\texttt{PATCH} & \texttt{/api/admin/accounts/:id/status} & Admin & Toggle account status (\texttt{ACTIVE} / \texttt{FROZEN}) \\
+\bottomrule
+\end{tabularx}
+\caption{Complete REST API endpoints implemented in \texttt{backend/src/routes/api.ts}.}
+\end{table}
+
+\section{Frontend Pages \& Component Structure}
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{\texttt{Layout.tsx}:} Sticky top navigation bar (\texttt{Overview}, \texttt{Accounts}, \texttt{Transfer}, \texttt{Ledger}, \texttt{Admin Portal}), global search input, refresh button, customer switcher dropdown, and \texttt{Open Account} trigger.
+  \item \textbf{\texttt{CustomerPortalGate.tsx}:} Unauthenticated landing view featuring Customer Sign-In (email or \texttt{ACC-} number), 1-click quick-access customer profiles, account creation, and Admin Portal link.
+  \item \textbf{\texttt{OverviewPage.tsx} (\texttt{/}):} Personalized balance summary, inflow/outflow totals, primary account card, quick-send payee grid, and recent account activity.
+  \item \textbf{\texttt{AccountsPage.tsx} (\texttt{/accounts}) \& \texttt{AccountDetailPage.tsx} (\texttt{/accounts/:id}):} Signed-in customer's account card, searchable recipient directory, and full filterable statement (\texttt{All} / \texttt{Sent} / \texttt{Received}).
+  \item \textbf{\texttt{TransferPage.tsx} (\texttt{/transfer}):} Locked source account display, recipient selector, currency input with preset pills (\texttt{+₹500}, \texttt{+₹1000}, \texttt{+₹5000}, \texttt{Max}), live projected remaining balance, settlement receipt, and live-updating recent transfers table.
+  \item \textbf{\texttt{TransactionsPage.tsx} (\texttt{/transactions}):} Customer statement with direction filter tabs, search, reference ID copy, and client-side CSV export.
+  \item \textbf{\texttt{AdminPage.tsx} (\texttt{/admin}):} Separate administrator sign-in screen and Treasury Operations Console with reserve metrics, Treasury Deposit form, Freeze/Activate toggles, and global settlement audit log.
+\end{itemize}
+
+\section{Automated Testing \& Build Verification}
+
+The repository includes 16 automated Vitest tests (all verified passing after final edits alongside clean production builds):
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Backend Money Unit Tests (\texttt{backend/src/utils/money.test.ts} — 4 tests):} Verifies \texttt{0.1 + 0.2 === 0.30}, decimal normalization, and rejection of negative, zero, and $>2$ decimal inputs.
+  \item \textbf{Backend Integration & Security Tests (\texttt{backend/src/routes/api.test.ts} — 9 tests):} Covers \texttt{/api/health}, account creation and validation, strict per-account isolation (\texttt{401} unauthenticated, \texttt{403} cross-account transfer/read), atomic transfers with \texttt{DEBIT}/\texttt{CREDIT} filters, over-balance rejection (\texttt{422}) without mutation, invalid amounts and self-transfers, \texttt{Idempotency-Key} replay (\texttt{200}) and mismatch rejection (\texttt{409}), concurrent transfer race-condition protection (5 simultaneous requests of \texttt{40.00} on a \texttt{100.00} balance allowing exactly 2 successes and 3 rejections), and admin auth/deposit/freeze enforcement.
+  \item \textbf{Frontend Money Unit Tests (\texttt{frontend/src/utils/money.test.ts} — 3 tests):} Verifies Indian Rupee formatting, \texttt{BigInt} summation, and input validation.
+  \item \textbf{Production Builds (\texttt{npm run build}):} Verified clean TypeScript compilation (\texttt{tsc -p tsconfig.json} and \texttt{tsc -b}) and Vite bundling (\texttt{dist/assets/index-BKMGQHdy.js}).
+\end{itemize}
+
+\section{Local vs. Production Persistence Architecture}
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Local Zero-Config Mode:} When \texttt{backend/.env} omits \texttt{DATABASE\_URL} (or sets \texttt{USE\_PGLITE=true}), the backend runs embedded PostgreSQL (\texttt{@electric-sql/pglite}) persisted on disk under \texttt{backend/.pglite/}, requiring no Docker or external database setup.
+  \item \textbf{Local Docker Mode:} \texttt{docker-compose.yml} provisions PostgreSQL 16 Alpine on port \texttt{5432} for local testing via \texttt{pg}.
+  \item \textbf{Cloud Production Mode (Render + Neon + Vercel):} Render sets \texttt{USE\_PGLITE=false}, \texttt{PGSSL=true}, \texttt{DATABASE\_URL} pointing to Neon PostgreSQL, and \texttt{CORS\_ORIGIN} locked to \texttt{https://meridian-banking-transfer.vercel.app}. Because Render's local container disk is ephemeral across spins/redeploys, storing data in Neon PostgreSQL guarantees permanent persistence across restarts.
+\end{itemize}
+
+\end{document}

@@ -49,17 +49,20 @@ A production-grade full-stack Banking Money Transfer System built with **React +
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` (or configure your hosting provider):
+Copy `.env.example` to `.env` and fill in your local or hosted values (never commit `.env` to Git):
 
-```env
-PORT=4000
-NODE_ENV=development
-CORS_ORIGIN=http://localhost:5173
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/banking_db
-PGSSL=false
-USE_PGLITE=false
-VITE_API_URL=http://localhost:4000
-```
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Backend HTTP port (default `4000`) |
+| `NODE_ENV` | `development` or `production` |
+| `CORS_ORIGIN` | Allowed frontend origin (e.g. `http://localhost:5173` locally or your Vercel URL) |
+| `DATABASE_URL` | PostgreSQL connection string (leave empty locally to use embedded PGlite) |
+| `PGSSL` | `true` for cloud PostgreSQL (Neon/Render), `false` locally |
+| `USE_PGLITE` | `true` for embedded local PostgreSQL, `false` when using `DATABASE_URL` |
+| `ADMIN_EMAIL` | Administrator portal login email |
+| `ADMIN_PASSWORD` | Administrator portal login password |
+| `ADMIN_TOKEN_SECRET` | Secret key used to sign session tokens |
+| `VITE_API_URL` | Backend base URL for the Vite frontend |
 
 > **Zero-config local mode:** If you don't have a local PostgreSQL server running, set `USE_PGLITE=true` (or omit `DATABASE_URL`) in `backend/.env` and the backend will automatically initialize a local embedded PostgreSQL database under `backend/.pglite/`.
 
