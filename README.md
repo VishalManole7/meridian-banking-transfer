@@ -1,6 +1,17 @@
 # Meridian — Banking Money Transfer System
 
-A production-grade full-stack Banking Money Transfer System built with **React + TypeScript + Tailwind CSS**, **Node.js + Express + Zod**, and **PostgreSQL** (`pg` with atomic transactions and row-level locking).
+A production-grade full-stack Banking Money Transfer System built with **React + TypeScript + Tailwind CSS**, **Node.js + Express + Zod**, and **PostgreSQL** (`pg` with atomic transactions, row-level locking, and strict per-account transfer isolation).
+
+---
+
+## Live Links & Demo Access
+
+- **Live Application (Frontend):** https://meridian-banking-transfer.vercel.app
+- **Live Backend Health Check:** https://meridian-banking-api.onrender.com/api/health
+- **GitHub Repository:** https://github.com/VishalManole7/meridian-banking-transfer
+- **Admin Portal (`/admin`):** `admin@meridianbank.com` / `Meridian@2026`
+
+> *Note: The backend runs on Render's free tier; the first request after inactivity may take ~30–50 seconds to wake up.*
 
 ---
 
@@ -28,6 +39,11 @@ A production-grade full-stack Banking Money Transfer System built with **React +
 3. **Idempotent Retries:**
    - Optional `Idempotency-Key` header is persisted with a `UNIQUE` constraint in `transactions.idempotency_key`.
    - Duplicate retries with the same payload return the stored transaction (`200 OK`, `idempotent: true`) without double-debiting; reusing the same key with different transfer parameters returns `409 Conflict`.
+
+4. **Per-Account Isolation & Separate Admin Operations:**
+   - Customer sign-in (`POST /api/auth/login`) and account creation (`POST /api/accounts`) issue signed HMAC session tokens (`CUSTOMER` role).
+   - `POST /api/transfers` enforces `from_account_id === signedInCustomer.accountId` (`403 Forbidden` on cross-account debit attempts), and public payee listings (`GET /api/recipients`) omit private balances and emails.
+   - `/admin` uses a separate administrator login (`POST /api/admin/login`, `ADMIN` role) for bank-wide reserve oversight, Treasury Deposits (`from_account_id = NULL`), and Freeze/Activate custody controls.
 
 ---
 
@@ -112,9 +128,9 @@ npm run build
 
 ## Step-by-Step Sample Usage & Verification Flow
 
-1. **Inspect Seeded Accounts:** Open the dashboard (`http://localhost:5173`) to see 4 seeded accounts (e.g., Aarav Sharma `₹50,000.00`, Priya Patel `₹25,000.00`, Rohan Verma `₹10,000.00`, Ananya Iyer `₹75,000.00`) and initial ledger history.
-2. **Create a New Account:** Click **Create Account**, enter holder name `Meera Krishnan`, type `SAVINGS`, initial balance `1500.00`, and submit. Verify the new `ACC-100005` card appears immediately.
-3. **Transfer Money:** In the **Transfer Funds** card, select Aarav Sharma as source, Meera Krishnan as destination, enter `2500.50`, add a note `"Project advance"`, and click **Send Money**.
-4. **Verify Live Ledger Update:** Observe the confirmation banner, updated balances (`₹47,499.50` and `₹4,000.50`), and the new `COMPLETED` transaction highlighted at the top of **Transaction History** without refreshing the page.
-5. **Test Over-Balance Guard:** Try transferring `999999.00` from Rohan Verma (`₹10,000.00`). Both frontend validation and backend enforcement (`422 Insufficient balance`) block the transfer and keep all balances untouched.
-6. **Filter Account Ledger:** Click any account card and toggle `All` / `Sent` / `Received` in Transaction History to inspect account-scoped `DEBIT` and `CREDIT` entries.
+1. **Sign In or Open an Account:** Open https://meridian-banking-transfer.vercel.app (or `http://localhost:5173` locally). Select one of the seeded customer accounts (e.g., `Aarav Sharma · ACC-100001`), or click **Open a New Account** (`Meera Krishnan`, `SAVINGS`, `1500.00`) to create `ACC-100005` and sign in automatically.
+2. **Transfer Money:** Navigate to **Transfer** (`/transfer`). Your `From Account` is locked to your signed-in account. Select a recipient (e.g., `Priya Patel · ACC-100002`), enter `2500.50`, add a note `"Project advance"`, and click **Send Money**.
+3. **Verify Live Ledger Update:** Observe the confirmation banner, updated balance, and the new `COMPLETED` (`DEBIT`) transaction highlighted at the top of **Recent Transfers** without refreshing the page.
+4. **Test Over-Balance Guard:** Attempt to send an amount greater than your available balance (e.g., `999999.00`). Both client-side validation and server enforcement (`422 Insufficient balance`) reject the transfer without mutating either balance.
+5. **Verify Recipient Receipt & Statement Filters:** Use the top-right account menu → **Switch Customer Account** to sign in as `Priya Patel` (`ACC-100002`), then check **Overview** or **Ledger** (`/transactions`) and toggle `All` / `Sent` / `Received` to see the `CREDIT` entry.
+6. **Verify Admin Portal (`/admin`):** Open **Admin Portal** (`/admin`), sign in with `admin@meridianbank.com` / `Meridian@2026`, inspect total reserves across all accounts, issue a **Treasury Deposit**, or test **Freeze / Activate** on an account.
